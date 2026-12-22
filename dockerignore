@@ -1,0 +1,15 @@
+# never put credentials into the image: .env is given at run time (docker compose env_file / docker run --env-file)
+.env
+keys/
+data/
+results/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pdf
+*.log
+.git
+.vscode
+.idea
+Dockerfile
+docker-compose.yml

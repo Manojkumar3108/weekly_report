@@ -1,0 +1,11 @@
+flask
+pandas>=2.0,<3
+numpy
+matplotlib
+seaborn
+openpyxl
+playwright
+sqlalchemy>=2.0
+pymysql
+sshtunnel
+python-dotenv

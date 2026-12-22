@@ -1,0 +1,17 @@
+services:
+  weekly_api:
+    build: .
+    image: weekly_api
+    container_name: weekly_api
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env                                   # same .env as before (central DB + SSH settings)
+    environment:
+      # inside the container the SSH key is at this path (put your key file in keys\ssh_key.pem)
+      SANDMAN_SSH_KEY_FILE: /app/keys/ssh_key.pem
+    volumes:
+      - ./data:/app/data                       # fetched data + logos stay on the PC
+      - ./results:/app/results                 # plots + pdf stay on the PC
+      - ./keys:/app/keys:ro                    # SSH key (read only)
+    restart: unless-stopped
