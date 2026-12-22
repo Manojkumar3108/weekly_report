@@ -56,11 +56,11 @@ DATABASES = {
 }
 # optional SSH tunnel (used for the central and the customer databases)
 SSH = {
-    "host": os.environ.get("SANDMAN_SSH_HOST") or None,
+    "host": os.environ.get("SANDMAN_SSH_HOST"),
     "port": int(os.environ.get("SANDMAN_SSH_PORT", 22)),
     "user": os.environ.get("SANDMAN_SSH_USER"),
-    "key_file": os.environ.get("SANDMAN_SSH_KEY_FILE") or None,
-    "password": os.environ.get("SANDMAN_SSH_PASSWORD") or None,
+    "key_file": os.environ.get("SANDMAN_SSH_KEY_FILE"),
+    "password": os.environ.get("SANDMAN_SSH_PASSWORD"),
 }
 DB_CONNECT_ARGS = {"connect_timeout": 30}
 # customers.db_properties "url" -> host, port, database name
