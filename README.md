@@ -102,7 +102,7 @@ every customer's database and login are read from `customers.db_properties`.
 
 ```env
 SANDMAN_CENTRAL_DB_HOST=<rds host>
-SANDMAN_CENTRAL_DB_PORT=43306
+SANDMAN_CENTRAL_DB_PORT=
 SANDMAN_CENTRAL_DB_USER=<user>
 SANDMAN_CENTRAL_DB_PASSWORD=<password>
 SANDMAN_CENTRAL_DB_NAME=sandman_dev
@@ -155,27 +155,6 @@ python app.py
 
 The API listens on `http://127.0.0.1:5000`. Wait for `Central database ready in ... s` in the log.
 
-Test in a second terminal:
-
-```powershell
-$body = '{"foundry_pkey": 64, "foundry_line_id": 1, "previous_week": {"start_date": "2026-12-07", "end_date": "2026-12-12"}, "current_week": {"start_date": "2026-12-14", "end_date": "2026-12-19"}}'
-
-Invoke-RestMethod -Uri http://127.0.0.1:5000/api/fetch-data -Method Post -ContentType "application/json" -Body $body | ConvertTo-Json -Depth 10
-
-Invoke-WebRequest -Uri http://127.0.0.1:5000/api/generate-report -Method Post -ContentType "application/json" -Body $body -OutFile GPI.pdf
-start GPI.pdf
-```
-
-| Customer      | `foundry_pkey` | `foundry_line_id` |
-|---------------|----------------|-------------------|
-| GPI SAVELLI   | 64             | 1                 |
-| Munjal Line 1 | 52             | 1                 |
-| Munjal Line 2 | 52             | 2                 |
-| AIW KW        | 56             | 1                 |
-| TML HPML      | 29             | 49                |
-| MCIE          | 62             | 1                 |
-| RBA           | 79             | 1                 |
-
 ---
 
 ## Run with Docker
@@ -199,136 +178,3 @@ docker compose up --build        # first build downloads Chromium, takes a few m
 `data/` and `results/` are mounted from the host, so fetched data and PDFs are kept when the container stops.
 `.env` and `keys/` are never copied into the image.
 
----
-
-## API
-
-### `POST /api/fetch-data`
-
-Reads the data for the line and dates, runs the report code, stores the data for the PDF and returns the chart JSON.
-
-```json
-{
-  "foundry_pkey": 64,
-  "foundry_line_id": 1,
-  "previous_week": {"start_date": "2026-12-07", "end_date": "2026-12-12"},
-  "current_week":  {"start_date": "2026-12-14", "end_date": "2026-12-19"},
-  "group": "Group 2",
-  "week_no": 51
-}
-```
-
-| Field                          | Required | Meaning                                                          |
-|--------------------------------|----------|------------------------------------------------------------------|
-| `foundry_pkey`                 | yes      | `customers.pkey` in the central database                         |
-| `foundry_line_id`              | yes      | `foundry_line.pkey` in the customer database                     |
-| `previous_week`, `current_week`| yes      | `{"start_date", "end_date"}` as `YYYY-MM-DD`                     |
-| `group`                        | no       | group for analysis; default `weekly_report.group_for_analysis`   |
-| `week_no`                      | no       | week number on the report; default ISO week of `current_week`    |
-
-Response (short):
-
-```json
-{
-  "status": "ok",
-  "foundry_id": "64_line1",
-  "charts": {
-    "report": { "customer_name": "...", "line": "...", "week_no": 51, "periods": {...}, "data_up_to": {...} },
-    "plots":  { "sand_property_1_line_chart": {...}, "consumption_boxplot_bentonite": {...}, "...": {} },
-    "tables": { "high_influence_table": {...}, "...": {} }
-  }
-}
-```
-
-Every plot has `x_values`, named `series` and, where it applies, a `reference_line` (optimum / baseline).
-A chart the line does not have (e.g. no rejection data for TML) is simply not in `plots`.
-The full plot-by-plot mapping for the UI is in the developer guide *"Weekly report API: UI chart data guide"*.
-
-The same JSON is saved as `results/<foundry_id>/chart_data_Week_<n>_<pdf_file_name>.json`.
-
-### `POST /api/generate-report`
-
-Same body as fetch-data. Returns the 7-page PDF (`application/pdf`). Call fetch-data first with the same body.
-
-### `GET /health`
-
-Returns `{"status": "ok"}` when the API is running.
-
-### Errors
-
-Every error is JSON: `{"status": "error", "message": "..."}`.
-
-| Status    | Meaning                                    |
-|-----------|--------------------------------------------|
-| 400       | wrong request body                         |
-| 404       | customer / `weekly_report` row / mixer missing in the database |
-| 409       | generate-report called before fetch-data, or for other dates   |
-| 422       | no data for the dates, no optimum, unknown group               |
-| 500 / 502 | database or report failure                 |
-
----
-
-## Where each setting comes from
-
-| Setting                          | Database / table                                                                 |
-|----------------------------------|----------------------------------------------------------------------------------|
-| Customer database + login        | central DB `customers.db_properties` (jdbc url parsed by regex), `deleted = 0`  |
-| Customer name, logo              | `customer_info` (`short_name`, `company_logo`), else `customers.name`            |
-| Line name                        | `foundry_line.name`                                                              |
-| Groups and their components      | `foundry_line_group` + `foundry_line_group_component`                            |
-| Display names (titles)           | `measures` + `properties.ui_name` (preparedsand, consumption, component, rejection, sandfusion) |
-| Optimum + High Influence model   | `models` (active `rejectionQuantity` model of the line and group)                |
-| Recycle sand capacity            | `foundry_mixer.return_sand_batch_qty` (`deleted = 0`; latest `last_updated_on`, then highest `version`) |
-| Baselines, periods, group, ...   | `weekly_report` (this project's table)                                           |
-| Data                             | `preparedsand`, `consumption` + `consumption_component`, `components`, `rejections`, `sand_fusion` |
-
----
-
-## The `weekly_report` table
-
-One table per customer database. **Every change is a new row** (e.g. new baseline dates from the UI); old rows
-are kept.
-
-The API reads all rows of the line, newest first (`ORDER BY pkey DESC`), and takes **each column from the
-newest row where it is not NULL**. So a new row only needs the values that changed. A column that is NULL in
-every row of the line means "not present":
-
-| Column                     | NULL in every row means                                         |
-|----------------------------|-----------------------------------------------------------------|
-| `baseline_bentonite`, `baseline_lca`, `baseline_fss`, `baseline_core_sand` | that consumption plot is hidden |
-| `baseline_sand_rejection`  | no rejection data: no rejection charts, no High Influence table |
-| `baseline_total_rejection` | total rejection baseline = 0                                    |
-| `sand_fusion_optimum`      | no sand fusion chart                                            |
-| `hide_outliers`            | outliers shown on all boxplots                                  |
-| `optimum_json`             | optimum only from `models` (needed only for a line with no model, e.g. TML) |
-| `pdf_file_name`            | file name `<pkey>_line<line>`                                   |
-
-Required in every row: `customer_pkey`, `foundry_line_id`, `group_for_analysis`, `baseline_start`,
-`baseline_end`, `monthwise_start`, `monthwise_end`.
-
-A table created with the old unique key must allow several rows per line:
-
-```sql
-ALTER TABLE weekly_report
-  DROP INDEX uq_weekly_report,
-  ADD KEY ix_weekly_report_line (customer_pkey, foundry_line_id);
-```
-
----
-
-## Troubleshooting
-
-| Message                                                    | Fix                                                                  |
-|------------------------------------------------------------|----------------------------------------------------------------------|
-| `Central database not set in .env ...`                     | fill `SANDMAN_CENTRAL_DB_*` in `.env` next to `app.py`               |
-| `No customer with pkey ... (deleted = 0)`                  | check `sandman_dev.customers`                                        |
-| `Table '<db>.weekly_report' doesn't exist`                 | run `sql/weekly_report.sql` in that customer database                |
-| `No weekly_report row for customer_pkey ..., foundry_line_id ...` | insert the line's row                                         |
-| `No return_sand_batch_qty in foundry_mixer ...`            | add / fix the customer's mixer in `foundry_mixer`                    |
-| `group_for_analysis '...' is not a group of line ...`      | use the exact `foundry_line_group.name`                              |
-| `No optimum: no active rejectionQuantity model ...`        | activate the model, or fill `optimum_json` for that line             |
-| `No data fetched yet ... Call /api/fetch-data first.`      | call fetch-data with the same body before generate-report            |
-| `No browser found for PDF export`                          | `playwright install chromium` (already done in Docker)               |
-| First request is slow                                      | the SSH tunnel opens once per start; wait for `Central database ready` |
-
-The log prints the time of each step (`TIME ...`), the queries and the row counts of every dataset.
