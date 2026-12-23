@@ -1185,14 +1185,21 @@ def save_chart_json(res):
 # ============================================================================
 def generate_report(foundry_id, foundry_pkey, line_id, previous_week, current_week, week_no=None, group=None):
     from report_pdf import build_report_pdf
+    t_all = t = dt.datetime.now()
+    cached = _result_key(foundry_id, foundry_pkey, line_id, previous_week, current_week, week_no, group) in _RESULTS
     res = get_pipeline_result(foundry_id, foundry_pkey, line_id, previous_week, current_week, week_no, group)
+    t = _step("report code" + (" (from memory)" if cached else " (run again)"), t)
     with PIPELINE_LOCK:
+        t = _step("wait for other request", t)
         try:
-            return build_report_pdf(res["gen_config"], res["results_dir"], str(cfg.DATA_DIR), res["data_end"],
+            pdf = build_report_pdf(res["gen_config"], res["results_dir"], str(cfg.DATA_DIR), res["data_end"],
                                     res["ps_raw"], res["req_properties"], res["previous_week_df"],
                                     res["current_week_df"], res["cons_box_df"], res["core_sand_df"],
                                     res["production_df"], res["comp_raw"], res["pareto_df"],
                                     rej_month_df=res["rej_month_df"], sand_fusion_df=res["sand_fusion_df"])
+            _step("pdf (pages + browser print)", t)
+            _step("TOTAL generate-report", t_all)
+            return pdf
         except Exception as exc:
             log.exception("Report generation failed")
             raise ApiError(f"Report generation failed: {type(exc).__name__}: {exc}", 500)

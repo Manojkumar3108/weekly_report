@@ -37,6 +37,7 @@ import os
 import html
 import base64
 import datetime as dt
+import logging
 import numpy as np
 import pandas as pd
 
@@ -48,6 +49,8 @@ CUR = "#4f9a52"       # current week (green)
 BOX_COLORS = ["#2f6fad", "#7bafd4", "#c6dbef"]   # baseline, previous week, current week
 FONT = "'Segoe UI','Open Sans','Noto Sans',Arial,sans-serif"
 
+
+log = logging.getLogger("weekly_api")
 
 # ----------------------------------------------------------------- small helpers
 def esc(x):
@@ -758,18 +761,24 @@ def build_report_pdf(gen_config, results_dir, data_dir, data_end,
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         # use playwright's own chromium if installed, otherwise the Edge / Chrome already on the PC
-        browser = None
+        browser, tried = None, []
+        t0 = dt.datetime.now()
         for channel in (None, "msedge", "chrome"):
             try:
-                browser = p.chromium.launch(channel=channel) if channel else p.chromium.launch()
+                # 30 s limit each, so a browser that does not start cannot hang the request
+                browser = (p.chromium.launch(channel=channel, timeout=30000) if channel
+                           else p.chromium.launch(timeout=30000))
                 break
-            except Exception:
+            except Exception as exc:
+                tried.append(f"{channel or 'playwright chromium'}: {str(exc).splitlines()[0][:120]}")
                 continue
         if browser is None:
             raise RuntimeError("No browser found for PDF export: run 'playwright install chromium' "
-                               "or install Microsoft Edge / Google Chrome.")
+                               "or install Microsoft Edge / Google Chrome. Tried: " + " | ".join(tried))
+        log.info("PDF browser: %s started in %.1f s", "playwright chromium" if not tried else
+                 ["msedge", "chrome"][len(tried) - 1], (dt.datetime.now() - t0).total_seconds())
         pg = browser.new_page()
-        pg.goto("file:///" + os.path.abspath(html_path).replace("\\", "/"))
+        pg.goto("file:///" + os.path.abspath(html_path).replace("\\", "/"), timeout=60000)
         pg.pdf(path=pdf_path, format="A4", print_background=True, prefer_css_page_size=True)
         browser.close()
     os.remove(html_path)

@@ -45,22 +45,22 @@ DATABASES = {
     "central": {
         "driver": "mysql+pymysql",
         # SANDMAN_CENTRAL_DB_* ; the older SANDMAN_DB_* names of .env are accepted too
-        "host": os.environ.get("SANDMAN_CENTRAL_DB_HOST"),
-        "port": int(os.environ.get("SANDMAN_CENTRAL_DB_PORT")),
-        "user": os.environ.get("SANDMAN_CENTRAL_DB_USER"),
-        "password": os.environ.get("SANDMAN_CENTRAL_DB_PASSWORD"),
-        "database": os.environ.get("SANDMAN_CENTRAL_DB_NAME"),
+        "host": os.environ.get("SANDMAN_CENTRAL_DB_HOST") or os.environ.get("SANDMAN_DB_HOST"),
+        "port": int(os.environ.get("SANDMAN_CENTRAL_DB_PORT") or os.environ.get("SANDMAN_DB_PORT") or 3306),
+        "user": os.environ.get("SANDMAN_CENTRAL_DB_USER") or os.environ.get("SANDMAN_DB_USER"),
+        "password": os.environ.get("SANDMAN_CENTRAL_DB_PASSWORD") or os.environ.get("SANDMAN_DB_PASSWORD"),
+        "database": os.environ.get("SANDMAN_CENTRAL_DB_NAME", "sandman_dev"),
         # only for tests: a complete SQLAlchemy url (when set, it is used for every database)
         "url": os.environ.get("SANDMAN_DB_URL") or None,
     }
 }
 # optional SSH tunnel (used for the central and the customer databases)
 SSH = {
-    "host": os.environ.get("SANDMAN_SSH_HOST"),
+    "host": os.environ.get("SANDMAN_SSH_HOST") or None,
     "port": int(os.environ.get("SANDMAN_SSH_PORT", 22)),
     "user": os.environ.get("SANDMAN_SSH_USER"),
-    "key_file": os.environ.get("SANDMAN_SSH_KEY_FILE"),
-    "password": os.environ.get("SANDMAN_SSH_PASSWORD"),
+    "key_file": os.environ.get("SANDMAN_SSH_KEY_FILE") or None,
+    "password": os.environ.get("SANDMAN_SSH_PASSWORD") or None,
 }
 DB_CONNECT_ARGS = {"connect_timeout": 30}
 # customers.db_properties "url" -> host, port, database name
