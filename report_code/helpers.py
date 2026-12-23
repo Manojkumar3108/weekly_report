@@ -80,7 +80,14 @@ def parse_request(body):
     foundry_id = f"{foundry_pkey}_line{line_id}"             # folder name in data/ and results/
     previous_week = parse_period(body.get("previous_week"), "previous_week")
     current_week = parse_period(body.get("current_week"), "current_week")
-    return foundry_id, foundry_pkey, line_id, previous_week, current_week
+
+    # required: group for analysis, picked in the UI (a foundry_line_group.name of the line)
+    group = body.get("group")
+    if not isinstance(group, str) or not group.strip():
+        raise ApiError("'group' is required: the group for analysis, e.g. \"Group 2\"")
+    group = group.strip()
+
+    return foundry_id, foundry_pkey, line_id, previous_week, current_week, group
 
 
 def _base(name):
@@ -136,7 +143,7 @@ def read_settings(conn, foundry_pkey, line_id, customer, previous_week, current_
             "previous_week": dict(previous_week),
             "current_week": dict(current_week),
         },
-        "Group_for_analysis": row["group_for_analysis"],
+        "Group_for_analysis": group,                      # from the request (UI)
         "recycle_sand_capacity": recycle_sand_capacity(conn, foundry_pkey),
         "fig_info": dict(cfg.FIG_INFO),
     }
@@ -165,13 +172,8 @@ def read_settings(conn, foundry_pkey, line_id, customer, previous_week, current_
     if not groups:
         raise ApiError(f"No groups in foundry_line_group / foundry_line_group_component for line {line_id}", 422)
     gen_config["group"] = groups
-    if group is not None:
-        if group not in groups:
-            raise ApiError(f"Unknown group '{group}' for line {line_id}. Known: {list(groups)}")
-        gen_config["Group_for_analysis"] = group
-    if gen_config["Group_for_analysis"] not in groups:
-        raise ApiError(f"group_for_analysis '{gen_config['Group_for_analysis']}' of weekly_report is not a "
-                       f"group of line {line_id}. Groups: {list(groups)}", 422)
+    if group not in groups:
+        raise ApiError(f"Unknown group '{group}' for line {line_id}. Known: {list(groups)}")
 
     # names from measures + properties
     def props(measure):

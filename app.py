@@ -13,9 +13,9 @@ Body of both calls:
     "foundry_line_id": 1,               (required: foundry_line.pkey; its settings are in weekly_report)
     "previous_week": {"start_date": "2026-12-07", "end_date": "2026-12-13"},
     "current_week":  {"start_date": "2026-12-14", "end_date": "2026-12-20"},
-    "group": "Group 1",                 (optional, the group for analysis; default = group_for_analysis of weekly_report)
-    "week_no": 51                       (optional, only if the week number must not come from the current week date)
+    "group": "Group 2"                  (required: the group for analysis picked in the UI = foundry_line_group.name)
   }
+  The week number on the report is the ISO week of current_week.start_date.
 
 Run:  python app.py
 """
@@ -67,18 +67,16 @@ def health():
 @app.post("/api/fetch-data")
 def fetch_data():
     body = request.get_json(silent=True)
-    foundry_id, foundry_pkey, line_id, previous_week, current_week = helpers.parse_request(body)
-    meta = helpers.fetch_and_store(foundry_id, foundry_pkey, line_id, previous_week, current_week,
-                                   body.get("week_no"), body.get("group"))
+    foundry_id, foundry_pkey, line_id, previous_week, current_week, group = helpers.parse_request(body)
+    meta = helpers.fetch_and_store(foundry_id, foundry_pkey, line_id, previous_week, current_week, group=group)
     return jsonify({"status": "ok", **meta})
 
 
 @app.post("/api/generate-report")
 def generate_report():
     body = request.get_json(silent=True)
-    foundry_id, foundry_pkey, line_id, previous_week, current_week = helpers.parse_request(body)
-    pdf_path = helpers.generate_report(foundry_id, foundry_pkey, line_id, previous_week, current_week,
-                                       body.get("week_no"), body.get("group"))
+    foundry_id, foundry_pkey, line_id, previous_week, current_week, group = helpers.parse_request(body)
+    pdf_path = helpers.generate_report(foundry_id, foundry_pkey, line_id, previous_week, current_week, group=group)
     return send_file(pdf_path, mimetype="application/pdf", as_attachment=True,
                      download_name=os.path.basename(pdf_path))
 
