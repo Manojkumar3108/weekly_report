@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS weekly_report (
   hide_outliers            VARCHAR(255) NULL,      -- boxplots drawn without outliers: bentonite,lca,freshsilicasand,core_sand
   optimum_json             TEXT NULL,              -- only for a line with no model in "models" (e.g. TML): {"Moisture (%)": 3.3, ...}
   pdf_file_name            VARCHAR(255) NULL,      -- e.g. GPI_SAVELLI
+  rejection_from           VARCHAR(20) NULL,       -- Report layout tab: 'rejection' | 'sand_fusion' (TML); NULL = by the baselines
+  hidden_sections          TEXT NULL,              -- Report layout tab, Show unticked: chart keys, comma-separated; NULL = all shown
   is_active                TINYINT(1) NOT NULL DEFAULT 1,
   deleted                  TINYINT(1) NOT NULL DEFAULT 0,
   created_on               DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -29,6 +31,10 @@ CREATE TABLE IF NOT EXISTS weekly_report (
   KEY ix_weekly_report_line (customer_pkey, foundry_line_id)
 );
 
+-- table already created without rejection_from? run once:
+--   ALTER TABLE weekly_report ADD COLUMN rejection_from VARCHAR(20) NULL AFTER pdf_file_name;
+-- table already created without hidden_sections? run once:
+--   ALTER TABLE weekly_report ADD COLUMN hidden_sections TEXT NULL AFTER rejection_from;
 -- the group for analysis is not stored here: the UI sends it in the request ("group").
 -- table already created with group_for_analysis? run once:
 --   ALTER TABLE weekly_report DROP COLUMN group_for_analysis;
@@ -62,8 +68,8 @@ VALUES (56, 1, '2021-03-01', '2022-02-28', '2026-01-01', '2026-12-31', 40.05, 23
 -- TML HPML  (customer 29, line 49)  -> run in tmljsr_sandman
 INSERT INTO weekly_report (customer_pkey, foundry_line_id, baseline_start, baseline_end,
   monthwise_start, monthwise_end, baseline_bentonite, baseline_lca, baseline_fss, baseline_core_sand,
-  baseline_sand_rejection, baseline_total_rejection, sand_fusion_optimum, hide_outliers, optimum_json, pdf_file_name)
-VALUES (29, 49, '2021-12-01', '2022-11-30', '2026-01-01', '2026-12-31', 49.78, 18.41, 48.71, 32.02, NULL, NULL, 7.5, NULL, '{"Permeability (no)": 144, "Moisture (%)": 3.85, "Shatter Index No. (No)": 76.32, "Compactability (%)": 37.12, "Split Strength (psi)": 3.55, "Temp. of Sand before mix.(C)": 39.41, "GCS (psi)": 23.49, "Volatile Matter (%)": 3.3, "LOI (%)": 5.13, "Wet Tensile Strength (gm/cm2)": 21.0, "Active Clay (%)": 8.09}', 'TML');
+  baseline_sand_rejection, baseline_total_rejection, sand_fusion_optimum, hide_outliers, optimum_json, pdf_file_name, rejection_from)
+VALUES (29, 49, '2021-12-01', '2022-11-30', '2026-01-01', '2026-12-31', 49.78, 18.41, 48.71, 32.02, NULL, NULL, 7.5, NULL, '{"Permeability (no)": 144, "Moisture (%)": 3.85, "Shatter Index No. (No)": 76.32, "Compactability (%)": 37.12, "Split Strength (psi)": 3.55, "Temp. of Sand before mix.(C)": 39.41, "GCS (psi)": 23.49, "Volatile Matter (%)": 3.3, "LOI (%)": 5.13, "Wet Tensile Strength (gm/cm2)": 21.0, "Active Clay (%)": 8.09}', 'TML', 'sand_fusion');
 
 -- MCIE  (customer 62, line 1)  -> run in <its database>
 INSERT INTO weekly_report (customer_pkey, foundry_line_id, baseline_start, baseline_end,

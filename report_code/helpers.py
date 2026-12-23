@@ -160,6 +160,27 @@ def read_settings(conn, foundry_pkey, line_id, customer, previous_week, current_
                                       "Total rejection (%)": float(row["baseline_total_rejection"] or 0)}
     if row.get("sand_fusion_optimum") is not None:               # NULL = no sand fusion chart
         gen_config["sand_fusion"] = {"column": "sand_fusion_weightage", "baseline": float(row["sand_fusion_optimum"])}
+    # Report layout tab (UI): data of the rejection section, weekly_report.rejection_from
+    #   'sand_fusion' -> sand fusion chart, rejection data is not read (e.g. TML); needs sand_fusion_optimum
+    #   'rejection'   -> rejection charts + High Influence, no sand fusion chart
+    #   NULL          -> as set by the baselines above (baseline_sand_rejection / sand_fusion_optimum)
+    rejection_from = (str(row.get("rejection_from") or "").strip().lower() or None)
+    if rejection_from not in (None, "rejection", "sand_fusion"):
+        raise ApiError(f"weekly_report.rejection_from must be 'rejection' or 'sand_fusion', not '{row.get('rejection_from')}'", 422)
+    if rejection_from == "sand_fusion":
+        if "sand_fusion" not in gen_config:
+            raise ApiError("weekly_report.rejection_from is 'sand_fusion', but sand_fusion_optimum is empty for this line", 422)
+        gen_config.pop("baseline_rej", None)
+    elif rejection_from == "rejection":
+        if "baseline_rej" not in gen_config:
+            raise ApiError("weekly_report.rejection_from is 'rejection', but baseline_sand_rejection is empty for this line", 422)
+        gen_config.pop("sand_fusion", None)
+
+    # Report layout tab (UI): sections with "Show" unticked, weekly_report.hidden_sections =
+    # comma-separated chart / table keys of the JSON, e.g. "product_mix_pareto,consumption_boxplot_coal_dust"
+    # -> left out of the JSON and the PDF.  NULL = everything shown
+    hidden_sections = [k.strip() for k in str(row.get("hidden_sections") or "").split(",") if k.strip()]
+
     hide_out = [s.strip() for s in str(row.get("hide_outliers") or "").split(",") if s.strip()]
     gen_config["boxplot_hide_outliers"] = [k for k in gen_config["baseline_addition"] if k.split(" (")[0] in hide_out]
     if row.get("optimum_json"):                                  # only for lines without a model (e.g. TML)
@@ -204,6 +225,7 @@ def read_settings(conn, foundry_pkey, line_id, customer, previous_week, current_
         "file_name": row.get("pdf_file_name") or f"{foundry_pkey}_line{line_id}",
         "display_names": display,
         "hide_plots": hide_plots,
+        "hide_sections": hidden_sections,                  # weekly_report.hidden_sections
         "high_influence": [],
         "system_changes": [],
     }
@@ -924,6 +946,7 @@ def build_chart_json(res):
         "generated_at": dt.datetime.now().isoformat(timespec="seconds"),
         "data_up_to": {k: _day(v) for k, v in res["data_end"].items()},
         "group_check": res.get("group_check", {}),
+        "hidden_sections": list(rep.get("hide_sections", [])),     # weekly_report.hidden_sections
     }
 
     # ---------------- sand properties: top two (table + shift averages + distribution) and all deviations
@@ -1050,8 +1073,10 @@ def build_chart_json(res):
                           "cumulative_pct": [_num(v, 1) for v in par["Cumulative production (%)"]]}
 
     # ---------------- tables
+    # first two rows of the Frequency Summary; only when rejection data is read (same rule as the PDF:
+    # no rejection data, e.g. TML or rejection_from = 'sand_fusion' -> no rows, the UI shows the message)
     out["high_influence"] = [dict(r, percentage=_num(r["count"] / r["total"] * 100))
-                             for r in rep.get("high_influence", []) if r.get("total")][:2]  # first two rows of the Frequency Summary
+                             for r in rep.get("high_influence", []) if r.get("total")][:2] if "baseline_rej" in cfg_ else []
     out["system_changes"] = rep.get("system_changes", [])
     return _by_plot(out)
 
@@ -1129,8 +1154,17 @@ def _by_plot(d):
         "reference_line": {"name": "80%", "value": 80}}
     tables["system_changes_table"] = {"table": "System changes", "page": 6, "rows": d["system_changes"]}
 
+    # weekly_report.hidden_sections: those charts / tables are left out (same keys as here, e.g. "product_mix_pareto")
+    hidden = set(d.get("hidden_sections", []))
+    unknown = sorted(hidden - set(plots) - set(tables))
+    if unknown:
+        log.info("hidden_sections has keys that are not in this report: %s", unknown)
+    plots = {k: v for k, v in plots.items() if k not in hidden}
+    tables = {k: v for k, v in tables.items() if k not in hidden}
+
     info = {k: d[k] for k in ("foundry_id", "foundry_line_id", "customer_name", "line", "week_no",
-                              "group_for_analysis", "periods", "generated_at", "data_up_to", "group_check")}
+                              "group_for_analysis", "periods", "generated_at", "data_up_to", "group_check",
+                              "hidden_sections")}
     return {"report": info, "plots": plots, "tables": tables}
 
 

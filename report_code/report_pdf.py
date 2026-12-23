@@ -327,6 +327,11 @@ def month_box_chart(df, col, baseline, label=None):
 
 
 # ----------------------------------------------------------------- data helpers
+def _slug(text_):
+    """same key as the chart JSON: "Coal Dust" -> "coal_dust" """
+    return "_".join("".join(ch.lower() if ch.isalnum() else " " for ch in str(text_)).split())
+
+
 def shift_points(ps_raw, prop, start, n_days, shift_col):
     """Shift averages placed at day*3 + shift index"""
     d = ps_raw[(ps_raw["_date"] >= start) & (ps_raw["_date"] < start + pd.Timedelta(days=n_days))]
@@ -474,6 +479,16 @@ def build_report_pdf(gen_config, results_dir, data_dir, data_end,
     foot = f"{cust} · {line} · Week {week_no}"
     has_rej = rej_month_df is not None
     has_sf = sand_fusion_df is not None
+    # weekly_report.hidden_sections (Report layout tab, Show unticked): chart / table keys left out of the PDF
+    HIDE = set(rep.get("hide_sections", []))
+    show_prod = "production_stacked_bar" not in HIDE
+    show_srej = has_rej and "sand_rejection_bar" not in HIDE
+    show_trej = has_rej and "total_rejection_bar" not in HIDE
+    show_sf = has_sf and "sand_fusion_boxplot" not in HIDE
+    show_hi = "high_influence_table" not in HIDE
+    show_pareto = "product_mix_pareto" not in HIDE
+    show_changes = "system_changes_table" not in HIDE
+    HIDDEN_NOTE = '<p class="small" style="padding:20mm 0;text-align:center">This section is hidden in the report layout (weekly_report.hidden_sections).</p>'
     total_pages = 7
     pages = []
 
@@ -503,23 +518,24 @@ def build_report_pdf(gen_config, results_dir, data_dir, data_end,
         ("Green sand statistics", f"{esc(props_txt)} are deviating from optimum.", 3, None),
         ("Consumption statistics", f"Data available up to {fmt_date(data_end['consumption'])}{short_note(data_end['consumption'])}", 4,
          data_end["consumption"]),
-        ("Production statistics", f"Data available up to {fmt_date(data_end['consumption'])}{short_note(data_end['consumption'])}", 5,
-         data_end["consumption"]),
     ]
-    if has_rej:
+    if show_prod:
+        rows.append(("Production statistics", f"Data available up to {fmt_date(data_end['consumption'])}{short_note(data_end['consumption'])}", 5,
+                     data_end["consumption"]))
+    if show_srej or show_trej:
         rows.append(("Rejection statistics", f"Data available up to {fmt_date(data_end['rejection'])}{short_note(data_end['rejection'])}", 5,
                      data_end["rejection"]))
-    if has_sf:
+    if show_sf:
         rows.append(("Sand fusion statistics", (f"Data available up to {fmt_date(data_end['sand_fusion'])}"
                      if data_end["sand_fusion"] is not None and not pd.isna(data_end["sand_fusion"])
                      else "No sand fusion data for this period"), 5,
                      data_end["sand_fusion"]))
     changes = rep.get("system_changes", [])
-    rows += [
-        ("Product mix", f"Product mix for {period_txt.replace(' to ', ' to ')}", 6, None),
-        ("Annotations and system changes", f"{len(changes)} annotation{'s' if len(changes) != 1 else ''}" if changes else "No annotations", 6, None),
-        ("How to read the charts", "How to read the density plot and boxplot", 7, None),
-    ]
+    if show_pareto:
+        rows.append(("Product mix", f"Product mix for {period_txt.replace(' to ', ' to ')}", 6, None))
+    if show_changes:
+        rows.append(("Annotations and system changes", f"{len(changes)} annotation{'s' if len(changes) != 1 else ''}" if changes else "No annotations", 6, None))
+    rows.append(("How to read the charts", "How to read the density plot and boxplot", 7, None))
     trs = "".join(
         f'<tr><td class="c">{i}</td><td>{esc(a)}</td><td>{b}</td><td class="c">{p}</td></tr>'
         for i, (a, b, p, e) in enumerate(rows, 1))
@@ -543,15 +559,19 @@ def build_report_pdf(gen_config, results_dir, data_dir, data_end,
     day_names = [(cw_s + pd.Timedelta(days=i)).strftime("%a") for i in range(n_days)]
     shift_col = rep.get("shift_column", "shift")
     charts = ""
-    for p in req_properties:
-        prev_pts = shift_points(ps_raw, p, pw_s, n_days, shift_col)
-        cur_pts = shift_points(ps_raw, p, cw_s, n_days, shift_col)
-        charts += (f'<div class="card"><div class="ct">{esc(TT.get(p, p))}<span>shift averages</span></div>'
-                   f'{line_chart(prev_pts, cur_pts, n_days, day_names, opt[p], TT.get(p, p))}</div>'
-                   f'<div class="card"><div class="ct">{esc(TT.get(p, p))}<span>distribution</span></div>'
-                   f'{density_chart(previous_week_df[p].values, current_week_df[p].values, opt[p], TT.get(p, p))}</div>')
+    for i, p in enumerate(req_properties, 1):
+        if f"sand_property_{i}_line_chart" not in HIDE:
+            prev_pts = shift_points(ps_raw, p, pw_s, n_days, shift_col)
+            cur_pts = shift_points(ps_raw, p, cw_s, n_days, shift_col)
+            charts += (f'<div class="card"><div class="ct">{esc(TT.get(p, p))}<span>shift averages</span></div>'
+                       f'{line_chart(prev_pts, cur_pts, n_days, day_names, opt[p], TT.get(p, p))}</div>')
+        if f"sand_property_{i}_density_plot" not in HIDE:
+            charts += (f'<div class="card"><div class="ct">{esc(TT.get(p, p))}<span>distribution</span></div>'
+                       f'{density_chart(previous_week_df[p].values, current_week_df[p].values, opt[p], TT.get(p, p))}</div>')
     hi_html = ""
-    if has_rej:
+    if not show_hi:
+        hi_html = ""
+    elif has_rej:
         hi_rows = [r for r in rep.get("high_influence", []) if r["total"]][:2]   # first two rows of the Frequency Summary
         if hi_rows:
             hi_trs = "".join(
@@ -583,7 +603,8 @@ def build_report_pdf(gen_config, results_dir, data_dir, data_end,
     names = rep.get("display_names", {})
     box_cols = [c for c in cons_box_df.columns if c not in ("date", "shift")]
     core_cols = [c for c in core_sand_df.columns if c not in ("date", "shift")]
-    all_cols = [c for c in box_cols + core_cols if c not in rep.get("hide_plots", [])]   # e.g. RBA has no LCA
+    all_cols = [c for c in box_cols + core_cols if c not in rep.get("hide_plots", [])   # e.g. RBA has no LCA
+                and f"consumption_boxplot_{_slug(names.get(c, c.split('(')[0].strip()))}" not in HIDE]   # report layout
     order = [c for c in names if c in all_cols] + [c for c in all_cols if c not in names]
     hide = gen_config.get("boxplot_hide_outliers", [])
     cards = ""
@@ -617,7 +638,7 @@ def build_report_pdf(gen_config, results_dir, data_dir, data_end,
     <div class="legend"><span><i style="background:{BOX_COLORS[0]}"></i>Baseline period</span><span><i style="background:{BOX_COLORS[1]}"></i>Previous week</span>
       <span><i style="background:{BOX_COLORS[2]}"></i>Current week</span><span><i class="dash"></i>Baseline value</span></div>
     <div class="grid2">{cards}</div>
-    <p class="small">* kg / batch is based on the current recycle sand capacity. Circles are outliers.</p>"""
+    <p class="small">* kg / batch is based on the current recycle sand capacity. Circles are outliers.</p>""" if cards else HIDDEN_NOTE
     pages.append(page("Consumption Statistics", body, 4, total_pages, foot))
 
     # ---------------- page 5: production and rejection / sand fusion
@@ -639,8 +660,8 @@ def build_report_pdf(gen_config, results_dir, data_dir, data_end,
     <h2>Monthly production, {mw_txt}</h2>
     <div class="legend">{leg}</div>
     <div class="card">{production_chart(pivot, pal, stacked)}</div>
-    <p class="small">{prod_note}</p>"""
-    if has_rej:
+    <p class="small">{prod_note}</p>""" if show_prod else ""
+    if show_srej or show_trej:
         months = pd.date_range(mw_s, mw_e, freq="MS")
         rej_end = pd.Timestamp(data_end["rejection"])
         lookup = rej_month_df.set_index("date")
@@ -658,15 +679,15 @@ def build_report_pdf(gen_config, results_dir, data_dir, data_end,
         b_t = gen_config["baseline_rej"]["Total rejection (%)"]
         part_note = (f"Hatched “partial” columns: the month is not complete yet (rejection data up to {fmt_date(rej_end)}), "
                      f"so no rate is shown instead of a misleading 0.") if any(part) else ""
+        one = ' style="grid-column:1 / -1"' if not (show_srej and show_trej) else ""   # only one: full width
+        srej = (f'<div class="card"{one}><div class="ct">Sand rejection<span>% of production · <span style="color:{RED};margin:0">- - baseline {b_s:.2f}%</span></span></div>'
+                f'{month_bar_chart(labs, sv, part, b_s, "#7bafd4", "Sand rejection (%)")}</div>') if show_srej else ""
+        trej = (f'<div class="card"{one}><div class="ct">Total rejection<span>% of production · <span style="color:{RED};margin:0">- - baseline {b_t:.2f}%</span></span></div>'
+                f'{month_bar_chart(labs, tv, part, b_t, "#7cb46c", "Total rejection (%)")}</div>') if show_trej else ""
         body += f"""
         <h2>Monthly rejection, {mw_txt}</h2>
-        <div class="grid2">
-          <div class="card"><div class="ct">Sand rejection<span>% of production · <span style="color:{RED};margin:0">- - baseline {b_s:.2f}%</span></span></div>
-            {month_bar_chart(labs, sv, part, b_s, "#7bafd4", "Sand rejection (%)")}</div>
-          <div class="card"><div class="ct">Total rejection<span>% of production · <span style="color:{RED};margin:0">- - baseline {b_t:.2f}%</span></span></div>
-            {month_bar_chart(labs, tv, part, b_t, "#7cb46c", "Total rejection (%)")}</div>
-        </div><p class="small">{part_note}</p>"""
-    if has_sf:
+        <div class="grid2">{srej}{trej}</div><p class="small">{part_note}</p>"""
+    if show_sf:
         sf_cfg = gen_config.get("sand_fusion", {})
         sf_col = sf_cfg.get("column", "sand_fusion_weightage")
         sf_base = sf_cfg.get("baseline", 7.5)
@@ -674,9 +695,13 @@ def build_report_pdf(gen_config, results_dir, data_dir, data_end,
         <h2>Monthly sand fusion, {mw_txt}</h2>
         <div class="card"><div class="ct">{esc(TT.get(sf_col, "Sand fusion weightage"))}<span>· <span style="color:{RED};margin:0">- - optimum {sf_base}</span></span></div>
         {month_box_chart(sand_fusion_df, sf_col, sf_base, TT.get(sf_col, "Sand fusion weightage")) if len(sand_fusion_df) else '<p class="small" style="padding:30px;text-align:center">No sand fusion data for this period.</p>'}</div>"""
-    title5 = "Production and Rejection Statistics" if has_rej else (
-        "Production and Sand Fusion Statistics" if has_sf else "Production Statistics")
-    pages.append(page(title5, body, 5, total_pages, foot))
+    rej_shown = show_srej or show_trej
+    title5 = ("Production and Rejection Statistics" if show_prod and rej_shown else
+              "Production and Sand Fusion Statistics" if show_prod and show_sf else
+              "Production Statistics" if show_prod else
+              "Rejection Statistics" if rej_shown else
+              "Sand Fusion Statistics" if show_sf else "Production and Rejection Statistics")
+    pages.append(page(title5, body or HIDDEN_NOTE, 5, total_pages, foot))
 
     # ---------------- page 6: product mix and annotations
     top_n = rep.get("pareto_top_n", gen_config.get("pareto_top_n", 25))
@@ -707,16 +732,18 @@ def build_report_pdf(gen_config, results_dir, data_dir, data_end,
                          for i, c in enumerate(changes, 1))
     else:
         ch_trs = f'<tr><td colspan="4" class="c" style="color:#555;padding:4mm">No system changes recorded for {period_txt.replace(" to ", " to ")}.</td></tr>'
-    body = f"""
+    pareto_html = f"""
     <h2>Product mix, {period_txt}</h2>
     <p class="note">Top {len(shown)} of {n_all} components by share of production. Dark bars are the {cut} components that together make 80% of production.</p>
     <div class="card"><table class="pareto" style="width:100%;border-collapse:collapse">
       <tr><td class="nm" style="font-weight:600;background:none">Component</td><td style="text-align:center;font-weight:600">Share of production (%)</td><td class="cum" style="color:#333">Cumulative</td></tr>
       {trs}</table></div>
-    <p class="small">{rest_txt}</p>
+    <p class="small">{rest_txt}</p>"""
+    changes_html = f"""
     <h2 style="margin-top:5mm">System changes</h2>
     <table class="t"><tr><th class="c" style="width:12mm">S.No</th><th style="width:30mm">Date</th><th style="width:18mm">Shift</th><th>Description</th></tr>{ch_trs}</table>"""
-    pages.append(page("Product Mix and Annotations", body, 6, total_pages, foot))
+    body = (pareto_html if show_pareto else "") + (changes_html if show_changes else "")
+    pages.append(page("Product Mix and Annotations", body or HIDDEN_NOTE, 6, total_pages, foot))
 
     # ---------------- page 7: how to read the charts (fixed text)
     pages.append(page("How to Read the Charts", HOW_TO_READ, 7, total_pages, foot))
